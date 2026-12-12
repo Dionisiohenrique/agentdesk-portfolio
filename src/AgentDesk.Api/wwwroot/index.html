@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgentDesk — Orquestrador de Agentes</title>
+<style>
+  :root { color-scheme: light dark; --accent:#2563eb; --border:#8884; }
+  * { box-sizing:border-box; }
+  body { font-family: system-ui, sans-serif; margin:0; padding:24px; max-width:1100px; margin-inline:auto; line-height:1.5; }
+  h1 { margin-bottom:4px; } .sub { opacity:.75; margin-top:0; }
+  .grid { display:grid; grid-template-columns: 1.4fr 1fr; gap:20px; }
+  @media (max-width:800px){ .grid{grid-template-columns:1fr;} }
+  .card { border:1px solid var(--border); border-radius:12px; padding:16px; }
+  .samples button { margin:0 6px 8px 0; }
+  button { cursor:pointer; border:1px solid var(--border); background:transparent; color:inherit;
+           border-radius:8px; padding:8px 12px; font:inherit; }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  textarea { width:100%; min-height:70px; font:inherit; padding:10px; border-radius:8px;
+             border:1px solid var(--border); background:transparent; color:inherit; }
+  .answer { white-space:pre-wrap; }
+  .meta { font-size:.9em; opacity:.8; }
+  ol.trace { padding-left:20px; } ol.trace li { margin-bottom:6px; }
+  code { font-size:.9em; }
+  .approval { border-top:1px solid var(--border); padding:10px 0; }
+</style>
+</head>
+<body>
+  <h1>AgentDesk</h1>
+  <p class="sub">Orquestrador que roteia a conversa para agentes especialistas, com RAG, ferramentas, trilha de auditoria e aprovação humana para ações sensíveis.</p>
+
+  <div class="grid">
+    <section class="card">
+      <h2>Conversar com o orquestrador</h2>
+      <div class="samples">
+        <button data-msg="Qual é a política de reembolso?">Política de reembolso</button>
+        <button data-msg="Quero reembolso da minha última compra">Pedir reembolso (sensível)</button>
+        <button data-msg="Esqueci minha senha e não consigo acesso">Problema de acesso</button>
+        <button data-msg="Onde está meu pedido? Quero o rastreio da entrega">Rastrear pedido</button>
+        <button data-msg="Quanto custa o plano profissional?">Preço do plano</button>
+        <button data-msg="Meu boleto venceu, como pago?">Boleto vencido</button>
+      </div>
+      <textarea id="msg" placeholder="Escreva como um cliente escreveria..."></textarea>
+      <p><button class="primary" id="send">Enviar</button></p>
+      <div id="result"></div>
+    </section>
+
+    <aside>
+      <section class="card">
+        <h2>Agentes</h2>
+        <div id="agents">Carregando...</div>
+      </section>
+      <section class="card" style="margin-top:20px">
+        <h2>Aprovações pendentes</h2>
+        <div id="approvals">Nenhuma.</div>
+      </section>
+    </aside>
+  </div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c =>
+  ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+document.querySelectorAll('.samples button').forEach(b =>
+  b.onclick = () => { $('msg').value = b.dataset.msg; send(); });
+$('send').onclick = send;
+
+async function send() {
+  const message = $('msg').value.trim();
+  if (!message) return;
+  $('result').innerHTML = '<p class="meta">Orquestrando...</p>';
+  const res = await fetch('/api/chat', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message, customerId: 'cliente-demo' })
+  });
+  const data = await res.json();
+  renderResult(data);
+  loadApprovals();
+}
+
+function renderResult(d) {
+  const citations = (d.citations || []).map(c =>
+    `<li><strong>${esc(c.title)}</strong> <span class="meta">(${esc(c.documentId)}, relevância ${esc(c.score)})</span></li>`).join('');
+  const trace = (d.trace || []).map(t =>
+    `<li><strong>${esc(t.actor)}</strong> · <code>${esc(t.action)}</code><br>
+     <span class="meta">${esc(t.detail)} (${esc(t.elapsedMs)} ms)</span></li>`).join('');
+  $('result').innerHTML = `
+    <p class="meta">Intenção: <strong>${esc(d.intent)}</strong> · Agente: <strong>${esc(d.agent)}</strong>
+       · Trace: <code>${esc(d.traceId)}</code>${d.approvalId ? ` · Aprovação: <code>${esc(d.approvalId)}</code>` : ''}</p>
+    <p class="answer">${esc(d.answer)}</p>
+    ${citations ? `<h3>Fontes citadas</h3><ul>${citations}</ul>` : ''}
+    <h3>Trilha de auditoria</h3><ol class="trace">${trace}</ol>`;
+}
+
+async function loadAgents() {
+  const agents = await (await fetch('/api/agents')).json();
+  $('agents').innerHTML = agents.map(a =>
+    `<p><strong>${esc(a.name)}</strong><br><span class="meta">${esc(a.description)}</span><br>
+     <code>${(a.tools || []).map(esc).join(', ')}</code></p>`).join('');
+}
+
+async function loadApprovals() {
+  const approvals = await (await fetch('/api/approvals')).json();
+  if (!approvals.length) { $('approvals').textContent = 'Nenhuma.'; return; }
+  $('approvals').innerHTML = approvals.map(a => `
+    <div class="approval">
+      <strong>${esc(a.toolName)}</strong> <span class="meta">(${esc(a.id)} · ${esc(a.status)})</span><br>
+      <span class="meta">${esc(a.description)}</span>
+      ${a.executionResult ? `<br>${esc(a.executionResult)}` : ''}
+      ${a.status === 'Pending' ? `<p>
+        <button onclick="decide('${esc(a.id)}','approve')">Aprovar e executar</button>
+        <button onclick="decide('${esc(a.id)}','reject')">Rejeitar</button></p>` : ''}
+    </div>`).join('');
+}
+
+async function decide(id, action) {
+  await fetch(`/api/approvals/${id}/${action}`, { method: 'POST' });
+  loadApprovals();
+}
+
+loadAgents();
+loadApprovals();
+</script>
+</body>
+</html>
