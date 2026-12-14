@@ -1,5 +1,8 @@
 using System.Text.Json.Serialization;
+using System.Threading.RateLimiting;
 using AgentDesk.Core;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -19,8 +22,39 @@ builder.Services.AddSingleton<IAgent, FinanceAgent>();
 builder.Services.AddSingleton<IAgent, SalesAgent>();
 builder.Services.AddSingleton<Orchestrator>();
 
+// Demo pública: rate limit por IP nos endpoints que escrevem estado.
+// Atrás do proxy do Render, o IP real vem no X-Forwarded-For.
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor;
+    options.KnownNetworks.Clear();
+    options.KnownProxies.Clear();
+});
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("chat", http => RateLimitPartition.GetFixedWindowLimiter(
+        http.Connection.RemoteIpAddress?.ToString() ?? "desconhecido",
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 20,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0
+        }));
+    options.AddPolicy("decisoes", http => RateLimitPartition.GetFixedWindowLimiter(
+        http.Connection.RemoteIpAddress?.ToString() ?? "desconhecido",
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 30,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0
+        }));
+});
+
 var app = builder.Build();
 
+app.UseForwardedHeaders();
+app.UseRateLimiter();
 app.UseDefaultFiles();
 app.UseStaticFiles();
 
@@ -37,10 +71,14 @@ app.MapPost("/api/chat", async (ChatRequest request, Orchestrator orchestrator, 
 {
     if (string.IsNullOrWhiteSpace(request.Message))
         return Results.BadRequest(new { error = "Informe a mensagem." });
+    if (request.Message.Length > 1000)
+        return Results.BadRequest(new { error = "Mensagem muito longa: limite de 1000 caracteres na demo." });
+    if (request.CustomerId.Length > 64 || (request.IdempotencyKey?.Length ?? 0) > 128)
+        return Results.BadRequest(new { error = "Identificador muito longo." });
 
     var result = await orchestrator.ExecuteAsync(request, ct);
     return Results.Ok(result);
-});
+}).RequireRateLimiting("chat");
 
 app.MapGet("/api/approvals", (Orchestrator orchestrator) => Results.Ok(orchestrator.ListApprovals()));
 
@@ -50,7 +88,7 @@ app.MapPost("/api/approvals/{id}/approve", (string id, Orchestrator orchestrator
     return decided is null
         ? Results.NotFound(new { error = "Aprovação não encontrada ou já decidida." })
         : Results.Ok(decided);
-});
+}).RequireRateLimiting("decisoes");
 
 app.MapPost("/api/approvals/{id}/reject", (string id, Orchestrator orchestrator) =>
 {
@@ -58,7 +96,7 @@ app.MapPost("/api/approvals/{id}/reject", (string id, Orchestrator orchestrator)
     return decided is null
         ? Results.NotFound(new { error = "Aprovação não encontrada ou já decidida." })
         : Results.Ok(decided);
-});
+}).RequireRateLimiting("decisoes");
 
 app.MapGet("/api/traces/{id}", (string id, Orchestrator orchestrator) =>
 {

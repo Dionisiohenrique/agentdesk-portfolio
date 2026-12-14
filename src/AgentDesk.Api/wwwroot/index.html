@@ -28,6 +28,7 @@
 <body>
   <h1>AgentDesk</h1>
   <p class="sub">Orquestrador que roteia a conversa para agentes especialistas, com RAG, ferramentas, trilha de auditoria e aprovação humana para ações sensíveis.</p>
+  <p class="meta"><strong>Demo pública:</strong> dados fictícios, modelo mock determinístico, limite de 20 mensagens/min por IP. Não envie dados reais.</p>
 
   <div class="grid">
     <section class="card">
@@ -40,7 +41,7 @@
         <button data-msg="Quanto custa o plano profissional?">Preço do plano</button>
         <button data-msg="Meu boleto venceu, como pago?">Boleto vencido</button>
       </div>
-      <textarea id="msg" placeholder="Escreva como um cliente escreveria..."></textarea>
+      <textarea id="msg" maxlength="1000" placeholder="Escreva como um cliente escreveria... (máx. 1000 caracteres)"></textarea>
       <p><button class="primary" id="send">Enviar</button></p>
       <div id="result"></div>
     </section>
@@ -75,7 +76,13 @@ async function send() {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ message, customerId: 'cliente-demo' })
   });
-  const data = await res.json();
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    $('result').innerHTML = `<p class="meta">${res.status === 429
+      ? 'Limite da demo atingido (20 mensagens/min). Aguarde um minuto e tente de novo.'
+      : esc(data.error || 'Algo deu errado. Tente de novo.')}</p>`;
+    return;
+  }
   renderResult(data);
   loadApprovals();
 }
