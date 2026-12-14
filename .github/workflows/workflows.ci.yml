@@ -5,17 +5,16 @@ on:
   pull_request:
     branches: [main]
 
-  jobs:
-    build-and-test:
-      runs-on: ubuntu-latest
-
-      steps:
-        - uses: actions/checkout@v4
-        - name: Setup .NET
-          uses: actions/setup-dotnet@v4
-          with:
-            dotnet-version: '8.0.x'
-        - name: Build API
-          run: dotnet build src/AgentDesk.Api/AgentDesk.Api.csproj --configuration Release
-        - name: Run self-tests
-          run: dotnet run --project tests/AgentDesk.SelfTests --configuration Release
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Build API
+        run: dotnet build src/AgentDesk.Api/AgentDesk.Api.csproj --configuration Release
+      - name: Run self-tests
+        run: dotnet run --project tests/AgentDesk.SelfTests --configuration Release
