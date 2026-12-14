@@ -2,6 +2,11 @@
 
 # AgentDesk — Orquestrador de Agentes de IA em .NET
 
+
+**[▶ Demo ao vivo](https://agentdesk-7dpz.onrender.com/)** · [Código no GitHub](https://github.com/Dionisiohenrique/agentdesk-portfolio)
+
+> A demo roda no plano gratuito e dorme após 15 min sem uso — o primeiro acesso pode levar ~1 min para acordar. Dados fictícios, modelo mock determinístico.
+
 Central de atendimento inteligente em que um **orquestrador (supervisor)** recebe a
 mensagem do cliente, aplica proteções, classifica a intenção e delega para
 **agentes especialistas** — conhecimento (RAG), suporte, financeiro e comercial.
