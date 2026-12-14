@@ -1,4 +1,4 @@
-![alt text](image.png)
+![Dashboard](/docs/dashboard.png)
 
 # AgentDesk — Orquestrador de Agentes de IA em .NET
 
