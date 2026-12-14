@@ -1,3 +1,5 @@
+![alt text](image.png)
+
 # AgentDesk — Orquestrador de Agentes de IA em .NET
 
 Central de atendimento inteligente em que um **orquestrador (supervisor)** recebe a
